@@ -47,7 +47,7 @@ Any new folder with an `index.html` becomes a page automatically.
 
 ## Deploying
 
-Cloudflare Workers Builds is connected to this repo: each push to `main` runs `npm run build` and `npx wrangler deploy`. The Worker (`worker/index.js`) serves `dist/` and answers `/api/spirit`.
+Cloudflare Workers Builds is connected to this repo: each push to the default branch (`claude/happy-thompson-o6ejn6`) runs `npm run build` and `npx wrangler deploy`. The Worker (`worker/index.js`) serves `dist/` and answers `/api/spirit`.
 
 ## Lázaro (AI receptionist)
 
