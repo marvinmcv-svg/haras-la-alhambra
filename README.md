@@ -2,7 +2,7 @@
 
 Website for Haras La Alhambra: Arabian and Pura Raza Española breeders in Santa Cruz de la Sierra, Bolivia, since 1993.
 
-Static multi-page site built with Vite, GSAP (ScrollTrigger, SplitText) and Lenis, plus one Vercel function for Lázaro, the site's assistant. Spanish by default, with a language menu for English, Portuguese, Arabic and Chinese.
+Static multi-page site built with Vite, GSAP (ScrollTrigger, SplitText) and Lenis, plus Lázaro, the site's assistant (`api/spirit.js`). It runs on Cloudflare Workers (`wrangler.jsonc`, `worker/index.js`) and still works as a Vercel function. Spanish by default, with a language menu for English, Portuguese, Arabic and Chinese.
 
 ```bash
 npm install
@@ -45,13 +45,17 @@ Any new folder with an `index.html` becomes a page automatically.
 - **Photo focus:** fixed frames crop with `style="--pos: 50% 60%"` on the `<img>` to keep the horse in view.
 - **Photos:** `public/media/` (see its README)
 
+## Deploying
+
+Cloudflare Workers Builds is connected to this repo: each push to `main` runs `npm run build` and `npx wrangler deploy`. The Worker (`worker/index.js`) serves `dist/` and answers `/api/spirit`.
+
 ## Lázaro (AI receptionist)
 
 `api/spirit.js` is a Vercel function that answers visitors with the haras' information and rates as context. Its logo is the animated horse in `src/partials/spirit.html` (styles under "Lázaro's logo" in `src/style.css`).
 
 - **Languages:** replies in the visitor's language (Spanish, English, Portuguese, Arabic or Chinese), always politely (usted in Spanish, 您 in Chinese); very short messages get the page's language.
 - **Model:** NVIDIA Nemotron (`nvidia/nemotron-3-ultra-550b-a55b`) through NVIDIA's OpenAI-compatible API, with thinking off so replies come back in a couple of seconds.
-- **Key:** `NVIDIA_API_KEY` in Vercel → Project → Settings → Environment Variables (never in the code).
+- **Key:** `NVIDIA_API_KEY` as a secret in Cloudflare → Workers → haras-la-alhambra → Settings → Variables and Secrets (or Vercel's Environment Variables). Never in the code.
 - **Optional backup:** if `ANTHROPIC_API_KEY` is also set, Claude answers whenever NVIDIA fails.
 
 Without any key (or in `npm run dev`), Lázaro still answers common questions about lessons, boarding, events and visits from `src/data/services.js`.

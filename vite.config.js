@@ -8,7 +8,7 @@ const root = import.meta.dirname;
 const pages = { main: resolve(root, 'index.html') };
 for (const dir of readdirSync(root, { withFileTypes: true })) {
   const html = resolve(root, dir.name, 'index.html');
-  if (dir.isDirectory() && !['node_modules', 'dist', 'public', 'src', 'api'].includes(dir.name) && existsSync(html)) {
+  if (dir.isDirectory() && !['node_modules', 'dist', 'public', 'src', 'api', 'worker'].includes(dir.name) && existsSync(html)) {
     pages[dir.name] = html;
   }
 }

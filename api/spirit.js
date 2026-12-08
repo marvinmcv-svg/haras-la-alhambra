@@ -1,4 +1,4 @@
-// Lázaro — the haras' receptionist. A Vercel function that answers the visitor's chat.
+// Lázaro — the haras' receptionist. Answers the visitor's chat, on Vercel or on Cloudflare (worker/index.js).
 // Primary model: NVIDIA Nemotron through NVIDIA's OpenAI-compatible API (NVIDIA_API_KEY).
 // If that fails and ANTHROPIC_API_KEY is also set, Claude answers instead.
 import OpenAI from 'openai';
@@ -42,13 +42,20 @@ const MAX_TURNS = 12;
 const PAGE_LANGS = { es: 'español', en: 'inglés', pt: 'portugués', ar: 'árabe', zh: 'chino mandarín' };
 const pageNote = (lang) => `Idioma de la página que el visitante está viendo: ${PAGE_LANGS[lang] || PAGE_LANGS.es}.`;
 
+// Vercel entry point.
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'method_not_allowed' });
   }
+  const { status, body } = await answer(req.body, process.env);
+  return res.status(status).json(body);
+}
 
-  const history = Array.isArray(req.body?.messages) ? req.body.messages : [];
+// Shared by Vercel (above) and the Cloudflare Worker (worker/index.js).
+// env holds NVIDIA_API_KEY and, optionally, ANTHROPIC_API_KEY.
+export async function answer(input, env) {
+  const history = Array.isArray(input?.messages) ? input.messages : [];
   const messages = history
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .slice(-MAX_TURNS)
@@ -56,38 +63,40 @@ export default async function handler(req, res) {
   // The conversation has to start with the visitor.
   while (messages.length && messages[0].role !== 'user') messages.shift();
   if (!messages.length || messages.at(-1).role !== 'user') {
-    return res.status(400).json({ error: 'invalid_messages' });
+    return { status: 400, body: { error: 'invalid_messages' } };
   }
 
-  if (!process.env.NVIDIA_API_KEY && !process.env.ANTHROPIC_API_KEY) {
-    console.error('Lázaro: set NVIDIA_API_KEY in the Vercel project settings');
-    return res.status(503).json({ error: 'unavailable' });
+  if (!env.NVIDIA_API_KEY && !env.ANTHROPIC_API_KEY) {
+    console.error('Lázaro: set NVIDIA_API_KEY in the hosting settings');
+    return { status: 503, body: { error: 'unavailable' } };
   }
 
-  if (process.env.NVIDIA_API_KEY) {
+  const failed = (error) => ({
+    status: error.status === 429 ? 429 : 502,
+    body: { error: error.status === 429 ? 'rate_limited' : 'upstream' },
+  });
+
+  if (env.NVIDIA_API_KEY) {
     try {
-      const reply = await askNvidia(messages, req.body?.lang);
-      if (reply) return res.status(200).json({ reply });
+      const reply = await askNvidia(messages, input?.lang, env);
+      if (reply) return { status: 200, body: { reply } };
     } catch (error) {
       console.error(`Lázaro: NVIDIA error ${error.status ?? ''}`, error.message);
-      if (!process.env.ANTHROPIC_API_KEY) {
-        return res.status(error.status === 429 ? 429 : 502).json({ error: error.status === 429 ? 'rate_limited' : 'upstream' });
-      }
+      if (!env.ANTHROPIC_API_KEY) return failed(error);
     }
-    if (!process.env.ANTHROPIC_API_KEY) return res.status(200).json({ reply: null });
+    if (!env.ANTHROPIC_API_KEY) return { status: 200, body: { reply: null } };
   }
 
   try {
-    const result = await askClaude(messages, req.body?.lang);
-    return res.status(200).json(result);
+    return { status: 200, body: await askClaude(messages, input?.lang, env) };
   } catch (error) {
     console.error(`Lázaro: Claude error ${error.status ?? ''}`, error.message);
-    return res.status(error.status === 429 ? 429 : 502).json({ error: error.status === 429 ? 'rate_limited' : 'upstream' });
+    return failed(error);
   }
 }
 
-async function askNvidia(messages, lang) {
-  nvidia ??= new OpenAI({ baseURL: 'https://integrate.api.nvidia.com/v1', apiKey: process.env.NVIDIA_API_KEY, timeout: 45_000, maxRetries: 1 });
+async function askNvidia(messages, lang, env) {
+  nvidia ??= new OpenAI({ baseURL: 'https://integrate.api.nvidia.com/v1', apiKey: env.NVIDIA_API_KEY, timeout: 45_000, maxRetries: 1 });
   const completion = await nvidia.chat.completions.create({
     model: 'nvidia/nemotron-3-ultra-550b-a55b',
     messages: [{ role: 'system', content: `${SYSTEM}\n\n${pageNote(lang)}` }, ...messages],
@@ -101,8 +110,8 @@ async function askNvidia(messages, lang) {
   return text.replace(/<think>[\s\S]*?<\/think>/g, '').trim() || null;
 }
 
-async function askClaude(messages, lang) {
-  claude ??= new Anthropic();
+async function askClaude(messages, lang, env) {
+  claude ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const response = await claude.beta.messages.create({
     model: 'claude-opus-5-5',
     max_tokens: 1024,
